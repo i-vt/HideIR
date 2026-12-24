@@ -1,0 +1,13 @@
+[package]
+name = "hideir_str"
+version = "0.1.0"
+edition = "2021"
+description = "Compile-time encrypted string literals for HideIR-protected Rust binaries"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["parsing", "proc-macro", "printing"] }
+quote = "1"
+proc-macro2 = "1"

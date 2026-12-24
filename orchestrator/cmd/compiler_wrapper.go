@@ -34,6 +34,16 @@ func main() {
 		logger.ErrorLogger.Fatal("No arguments provided to compiler wrapper.")
 	}
 
+	// Rust builds take a multi-step pipeline (rustc → opt → llc → clang link)
+	// instead of a single compiler exec. The interceptor emits a sentinel driver
+	// name plus structured HIDEIR_RUST_* env vars for this path.
+	if filepath.Base(modifiedArgs[0]) == interceptor.RustDriverName {
+		if err := runRustBuild(modifiedArgs[1:]); err != nil {
+			logger.ErrorLogger.Fatalf("rust build failed: %v", err)
+		}
+		return
+	}
+
 	// Find the absolute path to the actual compiler (e.g., /usr/bin/clang)
 	compilerPath, err := exec.LookPath(modifiedArgs[0])
 	if err != nil {

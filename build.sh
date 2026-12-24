@@ -32,7 +32,8 @@ cd orchestrator
 go mod tidy
 
 # Compile the Go wrapper and output it to the root build directory
-go build -o ../build/compiler_wrapper cmd/compiler_wrapper.go
+# (build the whole ./cmd package — rust_build.go lives alongside compiler_wrapper.go)
+go build -o ../build/compiler_wrapper ./cmd
 cd ..
 
 echo ""

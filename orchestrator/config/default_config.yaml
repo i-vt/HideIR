@@ -21,7 +21,23 @@ passes:
     enabled: true
   anti_debugging:
     enabled: true
+    vm_detection: false   # trap when the CPUID hypervisor bit is set (opt-in: most prod runs on VMs)
   api_hiding:
     enabled: true
   anti_tampering:
     enabled: true
+  instruction_substitution:
+    enabled: true
+    probability: 0.4   # fraction of arithmetic/logic instructions rewritten
+  bogus_control_flow:
+    enabled: true
+    probability: 0.5   # fraction of blocks inflated with inline junk
+  mba:
+    enabled: true
+    probability: 0.6   # fraction of xor/add replaced with MBA identities
+  constant_encryption:
+    enabled: true
+  virtualization:
+    enabled: true
+    min_instructions: 5   # eligible function size range
+    max_instructions: 40

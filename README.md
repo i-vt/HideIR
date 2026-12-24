@@ -18,6 +18,10 @@ chmod +x secureapp
 ./secureapp           # invalid licence (digits sum odd)
 ./secureapp 1234      # valid licence (1+2+3+4 = 10, even)
 
+# Rust works too
+./hideir.sh examples/hello.rs -o hello_rs
+./hello_rs            # same passes via the rustc bitcode round-trip
+
 # Compare
 clang examples/main.c -o secureapp_ref -O1
 strings secureapp_ref | grep -i "hunter2\|password\|admin"   # plaintext
@@ -28,15 +32,27 @@ objdump -T secureapp     | grep UND    # replaced by dlsym
 
  ## Features
 
- - **Control Flow Flattening** — Replaces structured control flow with an indirect-branch dispatcher, defeating static CFG recovery in IDA/Ghidra.
- - **String Encryption** — Encrypts string constants at compile time with a rolling multi-byte XOR key and decrypts them at program startup via a global constructor.
+ - **Control Flow Flattening** — Replaces structured control flow with an indirect-branch dispatcher, defeating static CFG recovery in IDA/Ghidra. The dispatcher state is routed through a private global (points-to indirection), not a plainly trackable stack slot.
+ - **String Encryption** — Encrypts string constants at compile time with a rolling multi-byte XOR key and decrypts them at program startup via a global constructor. Per-string keys are themselves stored XOR-masked under a runtime master seed, so key material at rest is garbage.
  - **Opaque Predicates** — Injects always-true conditional branches backed by a volatile global, adding unreachable junk code paths that confuse disassemblers.
+ - **Bogus Control Flow** — Splits blocks and inserts inline junk blocks guarded by opaque predicates, inflating the linear path disassemblers see (unlike OpaquePredicate's parallel dead edges).
  - **Basic Block Splitting** — Randomly splits large basic blocks to inflate the CFG and complicate pattern matching. Configurable instruction threshold.
  - **Function Outlining** — Extracts basic blocks into separate `noinline` functions, scattering logic across the binary.
- - **API Hiding** — Replaces direct calls to external functions with runtime resolution via `dlsym`/`GetProcAddress`, hiding imported symbols from static analysis.
- - **Anti-Debugging** — Detects attached debuggers via `ptrace`/`IsDebuggerPresent` at startup and injects `rdtsc`-based timing checks (x86/PPC) to detect single-stepping.
- - **Anti-Tampering** — Computes FNV-1a hashes of each function's machine code at startup and verifies integrity at every function entry.
+ - **Instruction Substitution** — Rewrites `add/sub/xor/and/or` with equivalent multi-instruction identities (full adder, De Morgan) and decomposes constant multiplies into shift/add chains.
+ - **MBA (Mixed Boolean-Arithmetic)** — Replaces `xor`/`add` with linear MBA identities (`a^b == a+b-2·(a&b)`) that execute identically but resist symbolic solving.
+ - **Constant Encryption** — Hides integer constants used in code behind a runtime-derived seed; values only materialise at run time.
+ - **Virtualization** — Translates eligible small straight-line `i64` functions into bytecode for a custom threaded-code VM interpreter (single-BB, integer-only, no calls/memory; see `virtualization` config bounds).
+ - **API Hiding** — Replaces direct calls to external functions with runtime resolution via `dlsym`/`GetProcAddress` (with a direct-call fallback when a symbol is not resolvable), hiding imported symbols from static analysis.
+ - **Anti-Debugging** — `/proc/self/status` TracerPid check *before* `ptrace`/`IsDebuggerPresent`, `rdtsc`-based timing checks (x86/PPC) to detect single-stepping, and an opt-in CPUID hypervisor-bit trap (`vm_detection: true`).
+ - **Anti-Tampering** — FNV-1a hashes the first 256 bytes of each function's machine code at startup and re-verifies at every function entry; expected hashes are stored XOR-masked under a runtime seed.
+ - **Per-function opt-out** — Any function whose name contains `no_obf` (C: `no_obf_foo`, Rust: `no_obf::foo` module) or that carries `__attribute__((annotate("hideir.skip")))` is skipped by every pass.
+ - **Rust support** — `lang: "rust"` compiles through a bitcode round-trip (`rustc --emit=llvm-bc → opt → llc → link`); multi-file crates via the API `files`/`entry` fields; `crate_type: bin|cdylib|staticlib`; plus `rust/hideir_str`, a proc-macro crate that encrypts literals at compile time (pair with the `string_encryption` pass for defense in depth).
  - **Go Orchestrator** — A drop-in compiler wrapper that reads a YAML config and transparently injects all enabled passes, requiring zero build system changes.
+ - **Hardened API** — Optional bearer auth (constant-time token compare), request size limits, per-compile timeout + `prlimit` resource caps, bubblewrap sandboxing (compiler sees only `/usr`, the toolchain and its scratch dir — closing the `#include "/flag"` compiler-oracle hole), content-addressed binary cache with `GET /binary/<cache_key>` re-fetch, and a `/health` endpoint that continuously probes that the passes really fire.
+ - **Fast Rust path (opt-in)** — set `HIDEIR_RUST_PLUGIN_MODE=plugins` to load the passes directly into rustc via `-Z llvm-plugins` (single process). Only safe when the plugins' LLVM matches rustc's; the default bitcode round-trip remains the compatible option.
+ - **Torture suite** — `tests/torture/run_torture.sh` compile-and-runs edge cases (i128 constants, switch/goto/function-pointer control flow, recursion, varargs, FP, heavy straight-line code for timing-check false positives, annotate opt-out, C++ EH).
+
+> **Pass cost note:** the passes are deliberately aggressive; C++ with heavy template code (e.g. `<iostream>`) can take minutes to obfuscate. Use per-pass `probability` and the `virtualization` size bounds to control cost.
 
  ## Proof Of Concept
  (non-obfuscated on the left, after obfuscation on the right)

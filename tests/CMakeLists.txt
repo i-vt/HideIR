@@ -13,12 +13,17 @@ configure_file(
 # Define the test suite and its dependencies
 add_lit_testsuite(check-obfuscator "Running Enterprise Obfuscator Tests"
   ${CMAKE_CURRENT_SOURCE_DIR}
-  DEPENDS 
+  DEPENDS
     SplitBasicBlockPass
+    InstructionSubstitutionPass
+    MBAPass
+    ConstantEncryptionPass
+    BogusControlFlowPass
     FlatteningPass
     OpaquePredicatePass
     StringEncryptionPass
     FunctionOutliningPass
+    VirtualizationPass
   PARAMS
     obfuscator_site_config=${CMAKE_CURRENT_BINARY_DIR}/lit.site.cfg.py
 )

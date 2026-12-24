@@ -1,3 +1,4 @@
+#include "../Utils/ObfUtils.h"
 #include "OpaquePredicate.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Instructions.h"
@@ -22,7 +23,7 @@ static double getOpaqueProbability() {
 }
 
 PreservedAnalyses OpaquePredicatePass::run(Function &F, FunctionAnalysisManager &AM) {
-    if (F.empty() || F.getName().contains("obf.")) {
+    if (ObfuscatorUtils::shouldSkipFunction(F)) {
         return PreservedAnalyses::all();
     }
 

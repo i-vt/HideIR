@@ -2,6 +2,7 @@
 add_library(ObfuscatorUtils STATIC
     Random.cpp
     Crypto.cpp
+    ObfUtils.cpp
 )
 
 # This static library is linked into shared-object plugins (.so/.dylib),

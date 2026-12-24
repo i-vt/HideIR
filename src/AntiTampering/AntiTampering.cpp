@@ -1,3 +1,5 @@
+#include "../Utils/ObfUtils.h"
+#include "../Utils/Random.h"
 #include "AntiTampering.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
@@ -8,6 +10,9 @@
 #include <vector>
 
 using namespace llvm;
+
+// Number of function bytes covered by the FNV-1a integrity check.
+static constexpr unsigned kHashWindow = 256;
 
 static std::pair<Value*, BasicBlock*> createHashLoop(
     LLVMContext &ctx,
@@ -57,7 +62,7 @@ static std::pair<Value*, BasicBlock*> createHashLoop(
         iNode, B.getInt32(1));
 
     Value *cond = loopBuilder.CreateICmpSLT(
-        nextI, B.getInt32(64));
+        nextI, B.getInt32(kHashWindow));
 
     loopBuilder.CreateCondBr(cond, loopHeader, loopEnd);
 
@@ -75,13 +80,22 @@ PreservedAnalyses AntiTamperingPass::run(Module &M, ModuleAnalysisManager &) {
     // Collect functions
     std::vector<Function*> targets;
     for (Function &F : M) {
-        if (!F.empty() && !F.getName().starts_with("obf.")) {
+        if (!ObfuscatorUtils::shouldSkipFunction(F)) {
             targets.push_back(&F);
         }
     }
 
     if (targets.empty())
         return PreservedAnalyses::all();
+
+    // Runtime seed: expected hashes are stored XOR-masked with this value so a
+    // memory scan cannot recover them, and the mask must also be patched to
+    // defeat the check.
+    GlobalVariable *seedGV = new GlobalVariable(
+        M, builder.getInt64Ty(), false, GlobalValue::PrivateLinkage,
+        ConstantInt::get(builder.getInt64Ty(),
+                         (uint64_t)ObfuscatorUtils::Random::generateRandomInt()),
+        "obf.tamper_seed");
 
     // ===============================
     // Create a per-function expected hash global so each function's
@@ -120,7 +134,10 @@ PreservedAnalyses AntiTamperingPass::run(Module &M, ModuleAnalysisManager &) {
                            targets[i], currentBlock);
 
         IRBuilder<> storeBuilder(initEnd);
-        storeBuilder.CreateStore(initHash, expectedHashes[i], true);
+        LoadInst *seedLd = storeBuilder.CreateLoad(builder.getInt64Ty(), seedGV, true);
+        Value *seed32 = storeBuilder.CreateTrunc(seedLd, builder.getInt32Ty());
+        storeBuilder.CreateStore(storeBuilder.CreateXor(initHash, seed32),
+                                 expectedHashes[i], true);
 
         // Chain: each function's hash loop feeds into the next.
         if (i + 1 < targets.size()) {
@@ -142,7 +159,20 @@ PreservedAnalyses AntiTamperingPass::run(Module &M, ModuleAnalysisManager &) {
     for (size_t i = 0; i < targets.size(); ++i) {
         Function *F = targets[i];
         BasicBlock &entry = F->getEntryBlock();
-        Instruction *insertPt = &*entry.getFirstInsertionPt();
+
+        // Split the entry block AFTER all static allocas. Splitting before
+        // them (getFirstInsertionPt) moves the allocas into 'tamper.cont', a
+        // non-entry block — later passes such as control-flow flattening plus
+        // reg2mem demotion then produce uses that the alloca does not dominate.
+        Instruction *insertPt = nullptr;
+        for (Instruction &I : entry) {
+            if (isa<PHINode>(&I) || isa<AllocaInst>(&I) || I.isDebugOrPseudoInst())
+                continue;
+            insertPt = &I;
+            break;
+        }
+        if (!insertPt)
+            continue; // degenerate entry; nothing to protect
 
         // Split entry
         BasicBlock *cont =
@@ -164,8 +194,12 @@ PreservedAnalyses AntiTamperingPass::run(Module &M, ModuleAnalysisManager &) {
                 expectedHashes[i],
                 true);
 
+        LoadInst *seedLd =
+            checkBuilder.CreateLoad(builder.getInt64Ty(), seedGV, true);
+        Value *seed32 = checkBuilder.CreateTrunc(seedLd, builder.getInt32Ty());
+        Value *maskedRuntime = checkBuilder.CreateXor(runtimeHash, seed32);
         Value *valid =
-            checkBuilder.CreateICmpEQ(runtimeHash, stored);
+            checkBuilder.CreateICmpEQ(maskedRuntime, stored);
 
         BasicBlock *trapBlock =
             BasicBlock::Create(ctx, "tamper.trap", F);

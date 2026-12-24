@@ -17,6 +17,7 @@ exit:
 ; CHECK: entry:
 ; CHECK: %state_var = alloca ptr
 ; CHECK: store ptr blockaddress(@simple_loop, %entry_logic), ptr %state_var
+; CHECK: %state_var_id = call ptr @obf.state_id(
 ; CHECK: br label %dispatch_header
 
 ; CHECK: loop:
@@ -28,5 +29,5 @@ exit:
 ; CHECK: br label %indirect_dispatch
 
 ; CHECK: indirect_dispatch:
-; CHECK: %[[STATE:.*]] = load ptr, ptr %state_var
+; CHECK: %[[STATE:.*]] = load ptr, ptr %state_var_id
 ; CHECK: indirectbr ptr %[[STATE]], [label %loop, label %exit, label %entry_logic]

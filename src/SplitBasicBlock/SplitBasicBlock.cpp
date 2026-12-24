@@ -1,3 +1,4 @@
+#include "../Utils/ObfUtils.h"
 #include "SplitBasicBlock.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Instructions.h"
@@ -20,7 +21,7 @@ static int getSplitThreshold() {
 }
 
 PreservedAnalyses SplitBasicBlockPass::run(Function &F, FunctionAnalysisManager &AM) {
-    if (F.empty() || F.hasFnAttribute(Attribute::OptimizeNone) || F.getName().contains("obf.")) {
+    if (F.hasFnAttribute(Attribute::OptimizeNone) || ObfuscatorUtils::shouldSkipFunction(F)) {
         return PreservedAnalyses::all();
     }
 

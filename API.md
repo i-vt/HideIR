@@ -58,10 +58,32 @@ Compile and obfuscate C or C++ source code.
 |----------------|--------|----------|-------------|
 | `source`       | string | one of † | Source code as a plain string |
 | `source_base64`| string | one of † | Source code Base64-encoded (binary-safe alternative) |
-| `lang`         | string | no       | `"c"` (default) or `"cpp"` |
+| `files`        | object | one of † | Multi-file: map of path → content (see below) |
+| `lang`         | string | no       | `"c"` (default), `"cpp"` or `"rust"` |
+| `entry`        | string | no       | Multi-file entry point (rust crate root; default `main.rs`) |
+| `crate_type`   | string | no       | Rust only: `bin` (default), `cdylib` or `staticlib` |
 | `config`       | object | no       | Pass configuration (see `/config` for schema). Omit to use server defaults. |
 
-† Provide exactly one of `source` or `source_base64`.
+† Provide exactly one of `source`, `source_base64` or `files`.
+
+> **Rust builds.** Rust is compiled through a bitcode round-trip:
+> `rustc --emit=llvm-bc → opt-18 (HideIR pass plugins) → llc-18 → link`
+> against the Rust standard libraries. The passes are loaded into the system
+> `opt` (same LLVM build as the plugins) rather than into rustc itself, which
+> links its own private LLVM copy. Builds use `-C panic=abort` and a single
+> codegen unit so the control-flow passes see the whole crate without EH pads.
+>
+> **Sandboxing.** Compiles run under bubblewrap with a minimal filesystem
+> (only `/usr`, the HideIR toolchain and the per-request scratch dir are
+> visible) plus `prlimit` resource caps and a wall-clock timeout
+> (`HIDEIR_COMPILE_TIMEOUT`, default 120s). The compiler cannot read
+> `/etc`, `/root`, `/flag`, the docker socket, etc., which closes the
+> compiler-as-oracle hole. Set `HIDEIR_SANDBOX=0` to disable.
+>
+> **Auth.** Set `HIDEIR_API_TOKEN` to require `Authorization: Bearer <token>`
+> on `/obfuscate`.
+>
+> **Multi-file example.** `{"lang":"rust","entry":"main.rs","files":{"main.rs":"mod util;\nfn main(){...}","util.rs":"pub fn ..."}}`
 
 #### Successful response `200`
 
@@ -130,6 +152,16 @@ curl -s http://localhost:8080/obfuscate \
   -H 'Content-Type: application/json' \
   -d "{\"source_base64\": \"$SRC\", \"lang\": \"c\"}" \
   | jq -r .binary_base64 | base64 -d > secureapp && chmod +x secureapp
+```
+
+### Rust
+
+```bash
+curl -s http://localhost:8080/obfuscate \
+  -H 'Content-Type: application/json' \
+  -d '{"lang": "rust",
+       "source": "fn main(){ println!(\"hello from rust\"); }"}' \
+  | jq -r .binary_base64 | base64 -d > hello_rs && chmod +x hello_rs && ./hello_rs
 ```
 
 ---

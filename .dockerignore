@@ -2,4 +2,5 @@ build/
 *.log
 venv/
 .git/
+target/
 *.sh.bak

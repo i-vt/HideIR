@@ -30,5 +30,5 @@ negative:
 
 ; Verify the indirect branch has all original blocks as destinations
 ; CHECK: indirect_dispatch:
-; CHECK: %load_state = load ptr, ptr %state_var
+; CHECK: %load_state = load ptr, ptr %state_var_id
 ; CHECK: indirectbr ptr %load_state

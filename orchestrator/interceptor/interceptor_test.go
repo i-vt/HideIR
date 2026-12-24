@@ -3,6 +3,7 @@ package interceptor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,117 @@ global:
 				t.Errorf("Intercept() expected 0 '-s' flags, got %d. Args: %v", stripCount, gotArgs)
 			}
 		})
+	}
+}
+
+func TestInterceptRust(t *testing.T) {
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config_rust.yaml")
+	os.WriteFile(configPath, []byte(`
+global:
+  enabled: true
+  plugin_dir: "/opt/plugins"
+  strip_symbols: true
+passes:
+  split_basic_block:
+    enabled: true
+    threshold: 3
+  flattening:
+    enabled: true
+    probability: 1.0
+  opaque_predicate:
+    enabled: true
+    probability: 0.8
+  string_encryption:
+    enabled: true
+  function_outlining:
+    enabled: true
+  anti_debugging:
+    enabled: true
+  api_hiding:
+    enabled: true
+  anti_tampering:
+    enabled: true
+  instruction_substitution:
+    enabled: true
+    probability: 0.4
+  bogus_control_flow:
+    enabled: true
+    probability: 0.5
+  mba:
+    enabled: true
+    probability: 0.6
+  constant_encryption:
+    enabled: true
+  virtualization:
+    enabled: true
+    min_instructions: 5
+    max_instructions: 40
+`), 0644)
+
+	gotArgs := Intercept([]string{"compiler_wrapper", "main.rs", "-o", "app", "-O1"}, configPath)
+	joined := strings.Join(gotArgs, " ")
+
+	if gotArgs[0] != RustDriverName {
+		t.Errorf("expected driver '%s', got '%s' (args: %s)", RustDriverName, gotArgs[0], joined)
+	}
+	if !strings.Contains(joined, "main.rs") {
+		t.Errorf("source file missing from args: %s", joined)
+	}
+	if !strings.Contains(joined, "-o app") {
+		t.Errorf("output flag missing/mangled: %s", joined)
+	}
+
+	// No clang-style flags may leak into the rust directive.
+	if strings.Contains(joined, "-fpass-plugin") || strings.Contains(joined, "-O1") || strings.Contains(joined, " -s ") {
+		t.Errorf("clang-style flag leaked into rust directive: %s", joined)
+	}
+
+	// All 8 passes must be exported via HIDEIR_RUST_PLUGINS.
+	plugins := filepath.SplitList(os.Getenv("HIDEIR_RUST_PLUGINS"))
+	if len(plugins) != 13 {
+		t.Errorf("expected 13 pass plugins, got %d (%v)", len(plugins), plugins)
+	}
+	if os.Getenv("HIDEIR_RUST_OPTLEVEL") != "1" {
+		t.Errorf("expected opt-level 1, got %q", os.Getenv("HIDEIR_RUST_OPTLEVEL"))
+	}
+	if os.Getenv("HIDEIR_RUST_STRIP") != "1" {
+		t.Errorf("expected HIDEIR_RUST_STRIP=1, got %q", os.Getenv("HIDEIR_RUST_STRIP"))
+	}
+}
+
+func TestInterceptRustDisabledPasses(t *testing.T) {
+	// Intercept mutates process env; start clean.
+	os.Unsetenv("HIDEIR_RUST_PLUGINS")
+	os.Unsetenv("HIDEIR_RUST_OPTLEVEL")
+	os.Unsetenv("HIDEIR_RUST_STRIP")
+
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config_rust_min.yaml")
+	os.WriteFile(configPath, []byte(`
+global:
+  enabled: true
+  plugin_dir: "/opt/plugins"
+  strip_symbols: false
+passes:
+  string_encryption:
+    enabled: true
+`), 0644)
+
+	gotArgs := Intercept([]string{"compiler_wrapper", "main.rs", "-o", "app"}, configPath)
+	joined := strings.Join(gotArgs, " ")
+
+	plugins := filepath.SplitList(os.Getenv("HIDEIR_RUST_PLUGINS"))
+	if len(plugins) != 1 {
+		t.Errorf("expected exactly 1 pass plugin, got %d (%v)", len(plugins), plugins)
+	}
+	if len(plugins) == 1 && !strings.Contains(plugins[0], "StringEncryptionPass") {
+		t.Errorf("wrong plugin injected: %v", plugins)
+	}
+	if os.Getenv("HIDEIR_RUST_STRIP") != "" {
+		t.Errorf("strip injected despite strip_symbols=false: %q", os.Getenv("HIDEIR_RUST_STRIP"))
+	}
+	if gotArgs[0] != RustDriverName || !strings.Contains(joined, "main.rs") {
+		t.Errorf("unexpected directive args: %s", joined)
 	}
 }

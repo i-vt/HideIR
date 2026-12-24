@@ -17,7 +17,7 @@ usage() {
     cat << EOF
 Usage: $(basename "$0") [options] <source files> [-- <extra compiler flags>]
 
-Compiles C/C++ files with HideIR obfuscation.
+Compiles C/C++/Rust files with HideIR obfuscation.
 
 Options:
   -o <file>      Output binary name (default: a.out)
@@ -30,6 +30,7 @@ Examples:
   $(basename "$0") main.c -o myapp
   $(basename "$0") main.c utils.c -o myapp -- -lm -lpthread
   $(basename "$0") -v main.cpp -o app
+  $(basename "$0") server.rs -o server   # Rust via rustc bitcode round-trip
 EOF
     exit 0
 }

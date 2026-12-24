@@ -59,6 +59,7 @@ passes:
   # trap if someone is single-stepping through the code.
   anti_debugging:
     enabled: true
+    vm_detection: false   # trap when the CPUID hypervisor bit is set (opt-in: most prod runs on VMs)
 
   # Computes FNV-1a hashes of each function's first 64 bytes at
   # startup, then re-verifies at every function entry. Traps if
@@ -67,3 +68,28 @@ passes:
   # ⚠ Disable this for builds you plan to patch or hotpatch.
   anti_tampering:
     enabled: true
+  # Replaces add/sub/xor/and/or with equivalent multi-instruction forms.
+  instruction_substitution:
+    enabled: true
+    probability: 0.4
+
+  # Inserts inline junk blocks guarded by opaque predicates (linear-path bloat).
+  bogus_control_flow:
+    enabled: true
+    probability: 0.5
+
+  # Mixed Boolean-Arithmetic rewrites of xor/add.
+  mba:
+    enabled: true
+    probability: 0.6
+
+  # Hides integer constants behind a runtime-derived seed.
+  constant_encryption:
+    enabled: true
+
+  # Translates eligible small straight-line i64 functions into a custom
+  # bytecode VM (v1: single-BB, integer-only, no calls/memory).
+  virtualization:
+    enabled: true
+    min_instructions: 5
+    max_instructions: 40

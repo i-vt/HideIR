@@ -1,3 +1,4 @@
+#include "../Utils/ObfUtils.h"
 #include "Flattening.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Instructions.h"
@@ -23,7 +24,7 @@ static double getFlattenProbability() {
 }
 
 PreservedAnalyses FlatteningPass::run(Function &F, FunctionAnalysisManager &AM) {
-    if (F.empty() || F.hasFnAttribute(Attribute::OptimizeNone) || F.getName().contains("obf.")) {
+    if (F.hasFnAttribute(Attribute::OptimizeNone) || ObfuscatorUtils::shouldSkipFunction(F)) {
         return PreservedAnalyses::all();
     }
 
@@ -36,8 +37,29 @@ PreservedAnalyses FlatteningPass::run(Function &F, FunctionAnalysisManager &AM) 
         }
     }
 
+    // 0. Hoist every static alloca into the entry block.
+    // After flattening, the indirect dispatcher can reach any block directly,
+    // so a value defined in a non-entry block no longer dominates its uses.
+    // Inlined callees (e.g. Rust generic code) leave allocas at call sites,
+    // which must be anchored in the entry block before the CFG is rewritten.
+    {
+        BasicBlock &entryRef = F.getEntryBlock();
+        for (BasicBlock &BB : F) {
+            if (&BB == &entryRef) continue;
+            for (Instruction &I : make_early_inc_range(BB)) {
+                auto *AI = dyn_cast<AllocaInst>(&I);
+                // NB: isStaticAlloca() requires the alloca to already be in the
+                // entry block, so it is useless here. Hoist any fixed-size
+                // single-slot alloca; only true variable-size arrays (VLAs)
+                // must stay where they are.
+                if (!AI || AI->isArrayAllocation()) continue;
+                AI->moveBefore(&*entryRef.getFirstInsertionPt());
+            }
+        }
+    }
+
     // 1. SSA Demotion: Required to prevent cross-block register uses in the flattened CFG.
-    
+
     // Step A: Demote all PHIs to stack slots.
     std::vector<PHINode *> phis;
     for (BasicBlock &BB : F) 
@@ -102,12 +124,32 @@ PreservedAnalyses FlatteningPass::run(Function &F, FunctionAnalysisManager &AM) 
 
     // Setup Entry Trampoline: Initialize state with the BlockAddress of the first block.
     IRBuilder<> entryBuilder(entryBlock);
-    
+
     // Allocate space to hold a pointer (the block address)
     AllocaInst *stateVar = entryBuilder.CreateAlloca(entryBuilder.getPtrTy(), nullptr, "state_var");
-    
+
     // Store the memory address of the first logical block into the state variable
     entryBuilder.CreateStore(BlockAddress::get(firstBlock), stateVar);
+
+    // Indirection: the dispatcher state reaches the slot through a noinline,
+    // optimize-none identity call. Trackers following the pointer hit an
+    // opaque call boundary instead of a plainly pattern-matchable alloca.
+    // NB: a module-global holding the slot address (used previously) is NOT
+    // reentrant — recursive calls overwrite it and resume into a stale frame.
+    Module *parentM = F.getParent();
+    Function *stateIdFn = parentM->getFunction("obf.state_id");
+    if (!stateIdFn) {
+        FunctionType *idTy = FunctionType::get(entryBuilder.getPtrTy(),
+                                               {entryBuilder.getPtrTy()}, false);
+        stateIdFn = Function::Create(idTy, GlobalValue::InternalLinkage,
+                                     "obf.state_id", parentM);
+        stateIdFn->addFnAttr(Attribute::NoInline);
+        stateIdFn->addFnAttr(Attribute::OptimizeNone);
+        BasicBlock *idBB = BasicBlock::Create(F.getContext(), "entry", stateIdFn);
+        IRBuilder<> idB(idBB);
+        idB.CreateRet(&*stateIdFn->arg_begin());
+    }
+    Value *stateVarId = entryBuilder.CreateCall(stateIdFn, {stateVar}, "state_var_id");
     entryBuilder.CreateBr(loopEntry);
 
     // Central Dispatcher Logic.
@@ -117,9 +159,10 @@ PreservedAnalyses FlatteningPass::run(Function &F, FunctionAnalysisManager &AM) 
     builder.SetInsertPoint(loopEnd);
     builder.CreateBr(loopEntry);
 
-    // Create the Indirect Branch instruction
+    // Create the Indirect Branch instruction, reading the state through the
+    // identity-call indirection (reentrancy-safe: the slot stays on the stack).
     builder.SetInsertPoint(dispatchBlock);
-    LoadInst *loadState = builder.CreateLoad(builder.getPtrTy(), stateVar, "load_state");
+    LoadInst *loadState = builder.CreateLoad(builder.getPtrTy(), stateVarId, "load_state");
     IndirectBrInst *indirectBr = builder.CreateIndirectBr(loadState, originalBlocks.size());
 
     // 4. Re-route Original Blocks back into the dispatcher using their BlockAddresses.

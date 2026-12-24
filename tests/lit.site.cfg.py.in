@@ -15,6 +15,11 @@ config.outlining_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libFunctionOutliningP
 config.anti_debug_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libAntiDebuggingPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
 config.anti_tamper_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libAntiTamperingPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
 config.api_hiding_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libAPIHidingPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
+config.subst_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libInstructionSubstitutionPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
+config.mba_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libMBAPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
+config.constant_encryption_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libConstantEncryptionPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
+config.bogus_control_flow_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libBogusControlFlowPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
+config.virtualization_plugin_path = "@CMAKE_BINARY_DIR@/plugins/libVirtualizationPass@CMAKE_SHARED_LIBRARY_SUFFIX@"
 
 # Initialize the LLVM config
 import lit.llvm

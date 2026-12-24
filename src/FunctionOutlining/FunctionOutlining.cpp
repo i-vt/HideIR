@@ -1,3 +1,4 @@
+#include "../Utils/ObfUtils.h"
 #include "FunctionOutlining.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Instructions.h"
@@ -19,7 +20,7 @@ PreservedAnalyses FunctionOutliningPass::run(Function &F, FunctionAnalysisManage
     // Do not outline any obfuscator-generated functions to prevent
     // infinite loops and unnecessary processing. Uses contains() because
     // CodeExtractor names functions as "parent.obf.outlined", not "obf.*".
-    if (F.getName().contains("obf.")) {
+    if (ObfuscatorUtils::shouldSkipFunction(F)) {
         return PreservedAnalyses::all();
     }
 

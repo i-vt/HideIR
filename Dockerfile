@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         llvm-18-tools \
         lld-18 \
         libclang-18-dev \
+        bubblewrap \
+        util-linux \
         curl \
         ca-certificates \
         python3 \
@@ -47,7 +49,7 @@ RUN mkdir -p /build/build/plugins \
 # ── 1b. Build Go orchestrator (compiler_wrapper) ──────────────────────────────
 RUN cd /build/orchestrator \
     && go mod tidy \
-    && go build -o /build/build/compiler_wrapper ./cmd/compiler_wrapper.go
+    && go build -o /build/build/compiler_wrapper ./cmd
 
 # ── 1c. Build REST API server ─────────────────────────────────────────────────
 RUN cd /build/api \
@@ -66,11 +68,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         llvm-18 \
         binutils \
         libstdc++6 \
+        libgcc-s1 \
+        libc6-dev \
+        gcc \
+        bubblewrap \
+        util-linux \
+        curl \
         ca-certificates \
         wget \
     && ln -sf /usr/bin/clang-18   /usr/local/bin/clang \
     && ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++ \
     && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain for the bitcode round-trip (rustc 1.80.x matches LLVM 18).
+# Only `rustc --emit=llvm-bc` and `--print target-libdir` are used at runtime;
+# the HideIR plugins run inside the system opt/llc (same LLVM build).
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --default-toolchain 1.80.1 --profile minimal --no-modify-path
+ENV PATH="/root/.cargo/bin:${PATH}"
 
 WORKDIR /hideir
 

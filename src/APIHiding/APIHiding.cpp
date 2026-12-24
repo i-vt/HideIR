@@ -1,3 +1,4 @@
+#include "../Utils/ObfUtils.h"
 #include "APIHiding.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
@@ -5,6 +6,7 @@
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/PassPlugin.h"
 #include "llvm/TargetParser/Triple.h"
+#include <iterator>
 #include <vector>
 
 using namespace llvm;
@@ -32,7 +34,7 @@ PreservedAnalyses APIHidingPass::run(Module &M, ModuleAnalysisManager &AM) {
     std::vector<CallInst *> targetCalls;
 
     for (Function &F : M) {
-        if (F.empty() || F.getName().starts_with("obf.")) continue;
+        if (ObfuscatorUtils::shouldSkipFunction(F)) continue;
 
         for (BasicBlock &BB : F) {
             for (Instruction &I : BB) {
@@ -54,9 +56,10 @@ PreservedAnalyses APIHidingPass::run(Module &M, ModuleAnalysisManager &AM) {
     for (CallInst *CI : targetCalls) {
         Function *callee = CI->getCalledFunction();
         StringRef funcName = callee->getName();
+        Function *F = CI->getFunction();
 
         builder.SetInsertPoint(CI);
-        
+
         // Create a global string for the function name
         Constant *funcNameStr = builder.CreateGlobalStringPtr(funcName, "obf.api." + funcName.str());
 
@@ -76,14 +79,45 @@ PreservedAnalyses APIHidingPass::run(Module &M, ModuleAnalysisManager &AM) {
             resolvedPtr = builder.CreateCall(resolveFunc, {handle, funcNameStr});
         }
 
-        // Replace the direct call with an indirect call
         FunctionType *calleeType = callee->getFunctionType();
         std::vector<Value *> args(CI->args().begin(), CI->args().end());
-        
+
+        // Symbols defined in the main executable itself (e.g. Rust's
+        // __rust_alloc) are not visible to dlsym(RTLD_DEFAULT) unless the
+        // binary is linked with -rdynamic. Fall back to the direct call when
+        // resolution fails at runtime instead of jumping through a null
+        // pointer.
+        Value *isNull = builder.CreateICmpEQ(
+            resolvedPtr, ConstantPointerNull::get(PointerType::getUnqual(ctx)));
+
+        BasicBlock *origBB = CI->getParent();
+        // contBB := [CI, ...rest]; origBB gets an unconditional branch.
+        BasicBlock *contBB = origBB->splitBasicBlock(CI->getIterator(), "api.cont");
+        origBB->getTerminator()->eraseFromParent();
+
+        // Indirect (resolved) call lives in contBB; if resolution failed we
+        // branch around it to a direct-call block instead.
+        builder.SetInsertPoint(CI);
         CallInst *indirectCall = builder.CreateCall(calleeType, resolvedPtr, args);
-        
+
+        // mergeBB := everything after the call site, fed by both paths.
+        BasicBlock *mergeBB = contBB->splitBasicBlock(
+            std::next(indirectCall->getIterator()), "api.merge");
+
+        BasicBlock *directBB = BasicBlock::Create(ctx, "api.direct", F, contBB);
+        IRBuilder<> directBuilder(directBB);
+        CallInst *directCall = directBuilder.CreateCall(callee, args);
+        directBuilder.CreateBr(mergeBB);
+
+        IRBuilder<> origBuilder(origBB);
+        origBuilder.CreateCondBr(isNull, directBB, contBB);
+
         if (!CI->getType()->isVoidTy()) {
-            CI->replaceAllUsesWith(indirectCall);
+            IRBuilder<> mergeBuilder(&*mergeBB->getFirstInsertionPt());
+            PHINode *result = mergeBuilder.CreatePHI(CI->getType(), 2);
+            result->addIncoming(indirectCall, contBB);
+            result->addIncoming(directCall, directBB);
+            CI->replaceAllUsesWith(result);
         }
         CI->eraseFromParent();
         modified = true;
