@@ -81,7 +81,7 @@ for func in printf strcmp puts; do
     if objdump -T test_reference 2>/dev/null | grep -qw "$func"; then
         # Function IS a direct import in the reference binary
         if objdump -T test_obfuscated 2>/dev/null | grep -qw "$func"; then
-            : # Still visible — not hidden
+            : # Still visible - not hidden
         else
             HIDDEN_COUNT=$((HIDDEN_COUNT + 1))
         fi

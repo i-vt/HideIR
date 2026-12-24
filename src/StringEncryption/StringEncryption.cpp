@@ -169,8 +169,8 @@ PreservedAnalyses StringEncryptionPass::run(Module &M, ModuleAnalysisManager &AM
             Value *gep = builder.CreateInBoundsGEP(
                 builder.getInt8Ty(), GV, builder.getInt64(j));
 
-            // CRITICAL FIX: Make the load and store VOLATILE (the 'true' argument).
-            // This stops LLVM's GlobalOpt from statically evaluating our decryption routine!
+            // Volatile load and store (the 'true' argument). GlobalOpt cannot
+            // fold a volatile access, so the decryption routine survives optimization.
             LoadInst *load = builder.CreateLoad(builder.getInt8Ty(), gep, true);
             Value *xorVal = builder.CreateXor(load, k);
             builder.CreateStore(xorVal, gep, true);

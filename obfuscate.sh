@@ -9,8 +9,8 @@
 #   ./obfuscate.sh server.cpp -lstdc++ -lpthread -o server
 #
 # Environment:
-#   HIDEIR_CONFIG  — path to custom config YAML (optional)
-#   HIDEIR_DEBUG   — set to 1 for verbose output
+#   HIDEIR_CONFIG  - path to custom config YAML (optional)
+#   HIDEIR_DEBUG   - set to 1 for verbose output
 
 set -e
 
@@ -20,7 +20,7 @@ DEFAULT_CONFIG="$SCRIPT_DIR/orchestrator/config/default_config.yaml"
 
 # Preflight
 if [ $# -eq 0 ]; then
-    echo "HideIR — LLVM obfuscating compiler"
+    echo "HideIR - LLVM obfuscating compiler"
     echo ""
     echo "Usage: $0 <source files...> [compiler flags...]"
     echo ""
@@ -32,7 +32,7 @@ if [ $# -eq 0 ]; then
 fi
 
 if [ ! -f "$WRAPPER" ]; then
-    echo "[*] First run — building HideIR..."
+    echo "[*] First run - building HideIR..."
     chmod +x "$SCRIPT_DIR/build.sh"
     (cd "$SCRIPT_DIR" && ./build.sh)
     echo ""

@@ -142,7 +142,7 @@ int main(){ printf("%d %d\n", skipped(5), obfu(5)); return 0; }
 EOF
 run_case optout "$(cat "$WORK/optout.c")" "16 16"
 
-# 10. C++ exceptions path (flattening vs EH pads — probability skips, must not crash)
+# 10. C++ exceptions path (flattening vs EH pads; probability skips, must not crash)
 cat > "$WORK/cxx_eh.cpp" << 'EOF'
 #include <cstdio>
 int main(){

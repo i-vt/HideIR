@@ -159,7 +159,7 @@ func runRustBuild(args []string) error {
 	stubPath := filepath.Join(tmpDir, "stub.rs")
 	stubSrc := "#![allow(dead_code)]\n"
 	if crateType == "bin" {
-		// NB: rustc auto-injects `extern crate std`; an explicit one is a
+		// rustc auto-injects `extern crate std`. An explicit one is a
 		// duplicate-definition error (E0259).
 		stubSrc = "#![no_main]\n" +
 			"#[used]\n" +
@@ -185,9 +185,9 @@ func runRustBuild(args []string) error {
 	switch crateType {
 	case "cdylib":
 		// rustc's cdylib version script ({ local: *; }) binds every symbol
-		// from the foreign object file local — no linker flag can override
-		// it. Instead: build a staticlib (which embeds the object), then link
-		// the shared object with clang, which exports all globals.
+		// from the foreign object file local. No linker flag can override it.
+		// Build a staticlib (which embeds the object), then link the shared
+		// object with clang, which exports all globals.
 		tmpA := filepath.Join(tmpDir, "libhideir_stub.a")
 		if err := runStep("rustc", []string{
 			stubPath,
@@ -233,7 +233,7 @@ func runRustBuild(args []string) error {
 		}
 		if os.Getenv("HIDEIR_RUST_STRIP") == "1" {
 			// strip=symbols would also remove the exports users expect from
-			// a static archive — keep global symbols, drop debug info.
+			// a static archive. Keep global symbols, drop debug info.
 			stripMode := "symbols"
 			if crateType == "staticlib" {
 				stripMode = "debuginfo"

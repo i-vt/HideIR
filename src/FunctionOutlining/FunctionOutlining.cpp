@@ -51,7 +51,7 @@ PreservedAnalyses FunctionOutliningPass::run(Function &F, FunctionAnalysisManage
         if (BB->isEHPad()) continue;
 
         // Skip blocks whose address is taken (via blockaddress). The flattening
-        // pass uses blockaddress + indirectbr for its dispatcher — extracting
+        // pass uses blockaddress + indirectbr for its dispatcher. Extracting
         // these blocks into a separate function would create dangling
         // blockaddress references, causing the indirectbr to jump to invalid
         // memory (SIGSEGV).

@@ -134,8 +134,8 @@ PreservedAnalyses FlatteningPass::run(Function &F, FunctionAnalysisManager &AM) 
     // Indirection: the dispatcher state reaches the slot through a noinline,
     // optimize-none identity call. Trackers following the pointer hit an
     // opaque call boundary instead of a plainly pattern-matchable alloca.
-    // NB: a module-global holding the slot address (used previously) is NOT
-    // reentrant — recursive calls overwrite it and resume into a stale frame.
+    // A module-global holding the slot address is not reentrant: recursive
+    // calls overwrite it and the caller resumes into a stale frame.
     Module *parentM = F.getParent();
     Function *stateIdFn = parentM->getFunction("obf.state_id");
     if (!stateIdFn) {

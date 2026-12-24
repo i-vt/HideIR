@@ -162,7 +162,7 @@ PreservedAnalyses AntiTamperingPass::run(Module &M, ModuleAnalysisManager &) {
 
         // Split the entry block AFTER all static allocas. Splitting before
         // them (getFirstInsertionPt) moves the allocas into 'tamper.cont', a
-        // non-entry block — later passes such as control-flow flattening plus
+        // non-entry block. Later passes such as control-flow flattening plus
         // reg2mem demotion then produce uses that the alloca does not dominate.
         Instruction *insertPt = nullptr;
         for (Instruction &I : entry) {

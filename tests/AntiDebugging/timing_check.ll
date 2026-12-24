@@ -2,7 +2,7 @@
 
 target triple = "x86_64-unknown-linux-gnu"
 
-; 30 non-PHI blocks in a chain — each has a 20% chance of getting a timing
+; 30 non-PHI blocks in a chain. Each has a chance of getting a timing
 ; check, so P(at least one) = 1 - 0.8^30 ≈ 99.9%.
 define i32 @long_chain(i32 %x) {
 b0:

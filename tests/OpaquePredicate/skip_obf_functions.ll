@@ -17,7 +17,7 @@ entry:
 ; CHECK: %op.key = load volatile i32, ptr @obf.opaque_key
 ; CHECK: br i1 %op.cmp
 
-; The obf. function should remain untouched — no opaque predicate inserted
+; The obf. function should remain untouched. No opaque predicate is inserted
 ; CHECK: define void @some.obf.helper()
 ; CHECK-NEXT: entry:
 ; CHECK-NEXT: ret void

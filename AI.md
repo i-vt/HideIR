@@ -1,4 +1,4 @@
-# HideIR API — Usage Guide for AI Agents
+# HideIR API - Usage Guide for AI Agents
 
 HideIR is an LLVM-obfuscation-as-a-service. You POST source code (C, C++ or
 Rust), it compiles the code with 13 obfuscation pass plugins and returns the
@@ -13,13 +13,13 @@ results.
 | Endpoint | Method | Auth | Purpose |
 |---|---|---|---|
 | `/health` | GET | no | Liveness + **real** pass verification (probes compile canary programs). `passes_ok: true` means obfuscation is actually working. |
-| `/config` | GET | no | The active default pass configuration as JSON — use it as the base for custom configs. |
+| `/config` | GET | no | The active default pass configuration as JSON - use it as the base for custom configs. |
 | `/obfuscate` | POST | yes* | Compile + obfuscate source. Returns the binary. |
 | `/binary/<cache_key>` | GET | yes* | Re-fetch a previously obfuscated binary from the cache. |
 
 \* Auth is only required when the operator sets `HIDEIR_API_TOKEN`; then every
 request needs `Authorization: Bearer <token>`. If a 401 arrives, you need a
-token — ask the operator.
+token - ask the operator.
 
 Base URL (deployed instance): `http://<host>:8090`
 
@@ -114,7 +114,7 @@ or is too slow, lower `probability` on `flattening`/`opaque_predicate`/
 | 404 | `GET /binary/<key>`: key not in cache (LRU-evicted or never existed). | Re-obfuscate. |
 | 405 | Wrong HTTP method. | Use the method from the table above. |
 | 413 | Body over the size limit. | Shrink source; multi-file via `files` still counts toward the same limit. |
-| 422 | Compilation failed or timed out. **`log` contains the compiler output — read it.** | Fix the source, or reduce the pass set (see §7). |
+| 422 | Compilation failed or timed out. **`log` contains the compiler output - read it.** | Fix the source, or reduce the pass set (see §7). |
 
 ---
 
@@ -289,7 +289,7 @@ result, err = api.obfuscate(open("big.cpp").read(), lang="cpp", config=cfg)
 Compiles run in a bubblewrap sandbox with a minimal filesystem: only `/usr`,
 the toolchain and the scratch dir exist. **`#include "/etc/..."`,
 `#include "/flag"`, reading `/proc/<pid>/environ` etc. all fail with
-"file not found"** — and the compile-time environment carries no service
+"file not found"** - and the compile-time environment carries no service
 secrets. Do not attempt host introspection through the compiler; it is not a
 vulnerability, it is the design.
 
@@ -297,15 +297,15 @@ vulnerability, it is the design.
 
 ## 7. Troubleshooting playbook (for agents)
 
-1. **Always read `log` on 422** — it is the real compiler output.
+1. **Always read `log` on 422** - it is the real compiler output.
 2. **Slow/timeout on big inputs** → reduce probabilities, disable
    `virtualization`/`anti_tampering`/`function_outlining` (see §5 example).
 3. **Suspect a pass breaks a function** → bisect: enable one pass at a time
    via `config`; or mark the function `no_obf_…` / `annotate("hideir.skip")`.
 4. **Runtime trap (SIGILL/SIGSEGV) in the produced binary** → most likely
-   causes: (a) running under a debugger — the anti-debug traps fire
+   causes: (a) running under a debugger - the anti-debug traps fire
    (expected); (b) genuinely hit the timing-check false positive on a
-   heavy straight-line block — lower `anti_debugging` injection via
+   heavy straight-line block - lower `anti_debugging` injection via
    `HIDEIR_TIMING_PROB` (server-side) or disable the pass; (c) VM detection
    enabled on a VM host (`vm_detection: true` is opt-in for this reason).
 5. **Verify obfuscation worked**: check the returned binary for known

@@ -1,194 +1,224 @@
-# HideIR API
+# HideIR REST API
 
-A lightweight REST API that wraps the HideIR LLVM obfuscation framework, letting you submit C/C++ source code and receive a compiled, obfuscated binary in return.
+The API is a thin HTTP wrapper around the HideIR compiler pipeline. Send
+source code, receive an obfuscated binary. This document lists every
+endpoint, where it is implemented, its parameters, and sample output.
 
----
-
-## Quick start
-
-```bash
-# Build & run
-docker compose up --build
-
-# Verify
-curl http://localhost:8080/health
-```
-
----
-
-## Endpoints
-
-### `GET /health`
-
-Returns service health.
+Implementation: `api/main.go`. Every endpoint returns JSON. Errors share one
+shape:
 
 ```json
-{ "status": "ok", "timestamp": "2026-05-30T12:00:00Z", "version": "1.0.0" }
+{ "error": "human-readable reason", "log": "optional compiler output" }
 ```
 
----
+## Authentication
 
-### `GET /config`
+Set `HIDEIR_API_TOKEN` on the server to require a bearer token on
+`/obfuscate` and `/binary/<key>`. Send the token per request:
 
-Returns the active default obfuscation config as JSON, so callers can inspect and override individual fields.
+```
+Authorization: Bearer <token>
+```
+
+A missing or wrong token returns 401. The comparison is constant-time.
+
+## GET /health
+
+Live status and a real verification that the obfuscation passes work.
+Implemented by `handleHealth` in `api/main.go`.
+
+Sample output:
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-12-24T21:41:57Z",
+  "version": "1.1.0",
+  "passes_ok": true,
+  "probes": { "c": true, "rust": true },
+  "last_ok_time": "2026-12-24T21:34:46Z"
+}
+```
+
+`passes_ok` is the result of background probe compiles (one C program, one
+Rust program) whose canary string must be absent from the produced binaries.
+A `degraded` status means the pipeline is up but the passes are not firing.
+
+## GET /config
+
+The active default pass configuration. Implemented by `handleGetConfig` in
+`api/main.go`. Use it as the base for custom configs.
+
+Sample output (abridged):
 
 ```json
 {
   "default_config": {
     "global": { "enabled": true, "strip_symbols": true },
     "passes": {
-      "flattening":        { "enabled": true, "probability": 1.0 },
-      "string_encryption": { "enabled": true },
-      "api_hiding":        { "enabled": true },
-      ...
+      "flattening": { "enabled": true, "probability": 1.0 },
+      "anti_debugging": { "enabled": true, "vm_detection": false }
     }
   }
 }
 ```
 
----
+## POST /obfuscate
 
-### `POST /obfuscate`
+Compile and obfuscate source code. Implemented by `handleObfuscate` in
+`api/main.go`. The handler writes the request into a scratch directory and
+runs `hideir.sh` inside a bubblewrap sandbox with `prlimit` resource caps
+and a wall-clock timeout. See [AI.md](AI.md) for the sandbox details.
 
-Compile and obfuscate C or C++ source code.
+### Parameters
 
-#### Request body (JSON)
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `source` | string | one of + | Source code as a plain string. |
+| `source_base64` | string | one of + | Source code, base64-encoded. Use for content that is not safe in JSON strings. |
+| `files` | object | one of + | Multi-file request. Map of relative path to file content. |
+| `lang` | string | no | `c` (default), `cpp`, or `rust`. |
+| `entry` | string | with `files` | Entry point for Rust. Default `main.rs`. For C and C++ the request compiles and links all matching sources together. |
+| `crate_type` | string | no | Rust only: `bin` (default), `cdylib`, or `staticlib`. |
+| `config` | object | no | Per-pass overrides. Omit to use the server defaults. |
 
-| Field          | Type   | Required | Description |
-|----------------|--------|----------|-------------|
-| `source`       | string | one of † | Source code as a plain string |
-| `source_base64`| string | one of † | Source code Base64-encoded (binary-safe alternative) |
-| `files`        | object | one of † | Multi-file: map of path → content (see below) |
-| `lang`         | string | no       | `"c"` (default), `"cpp"` or `"rust"` |
-| `entry`        | string | no       | Multi-file entry point (rust crate root; default `main.rs`) |
-| `crate_type`   | string | no       | Rust only: `bin` (default), `cdylib` or `staticlib` |
-| `config`       | object | no       | Pass configuration (see `/config` for schema). Omit to use server defaults. |
++ Provide exactly one of `source`, `source_base64`, or `files`.
 
-† Provide exactly one of `source`, `source_base64` or `files`.
+Limits: request body 8 MB (default, `HIDEIR_MAX_BODY_MB`); compile 120 s
+wall-clock (`HIDEIR_COMPILE_TIMEOUT`), 110 s CPU, 4 GB address space, 64
+processes.
 
-> **Rust builds.** Rust is compiled through a bitcode round-trip:
-> `rustc --emit=llvm-bc → opt-18 (HideIR pass plugins) → llc-18 → link`
-> against the Rust standard libraries. The passes are loaded into the system
-> `opt` (same LLVM build as the plugins) rather than into rustc itself, which
-> links its own private LLVM copy. Builds use `-C panic=abort` and a single
-> codegen unit so the control-flow passes see the whole crate without EH pads.
->
-> **Sandboxing.** Compiles run under bubblewrap with a minimal filesystem
-> (only `/usr`, the HideIR toolchain and the per-request scratch dir are
-> visible) plus `prlimit` resource caps and a wall-clock timeout
-> (`HIDEIR_COMPILE_TIMEOUT`, default 120s). The compiler cannot read
-> `/etc`, `/root`, `/flag`, the docker socket, etc., which closes the
-> compiler-as-oracle hole. Set `HIDEIR_SANDBOX=0` to disable.
->
-> **Auth.** Set `HIDEIR_API_TOKEN` to require `Authorization: Bearer <token>`
-> on `/obfuscate`.
->
-> **Multi-file example.** `{"lang":"rust","entry":"main.rs","files":{"main.rs":"mod util;\nfn main(){...}","util.rs":"pub fn ..."}}`
+### Example: minimal C request
 
-#### Successful response `200`
+```bash
+curl -s localhost:8080/obfuscate -H 'Content-Type: application/json' -d '{
+  "source": "#include <stdio.h>\nint main(){puts(\"hello\");return 0;}"
+}'
+```
+
+Output:
 
 ```json
 {
-  "binary_base64": "<base64-encoded ELF binary>",
-  "log":           "<compiler stdout+stderr>",
-  "duration_ms":   1234
+  "binary_base64": "f0VMRgIBAQAAAAAAAAAAAA...",
+  "log": "",
+  "duration_ms": 378,
+  "cache_key": "da75dee42b15bbfbb5530d1c1a2f7ec331aa9d8e02ab04e0f53d81a4ba0f2222"
 }
 ```
 
-Decode and save the binary:
+Save the binary:
+
 ```bash
-echo "$binary_base64" | base64 -d > my_app && chmod +x my_app
+echo "$binary_base64" | base64 -d > app && chmod +x app && ./app
 ```
 
-#### Error response `4xx / 5xx`
+### Example: Rust with a custom config
+
+```bash
+curl -s localhost:8080/obfuscate -H 'Content-Type: application/json' -d '{
+  "lang": "rust",
+  "source": "fn main(){ let v: Vec<u64> = (0..10).map(|x| x*x).collect(); println!(\"sum={}\", v.iter().sum::<u64>()); }",
+  "config": {
+    "global": { "enabled": true, "strip_symbols": true },
+    "passes": {
+      "string_encryption": { "enabled": true },
+      "anti_tampering":    { "enabled": false },
+      "anti_debugging":    { "enabled": true, "vm_detection": false }
+    }
+  }
+}'
+```
+
+### Example: multi-file Rust crate
+
+```bash
+curl -s localhost:8080/obfuscate -H 'Content-Type: application/json' -d '{
+  "lang": "rust",
+  "entry": "main.rs",
+  "files": {
+    "main.rs": "mod util;\nfn main() { println!(\"answer={}\", util::answer()); }\n",
+    "util.rs": "pub fn answer() -> u64 { let x: u64 = 6; let y: u64 = 7; x * y }\n"
+  }
+}'
+```
+
+Paths are validated. Absolute paths and `..` traversal are rejected with
+400. Sibling modules resolve through `mod` declarations.
+
+### Example: cdylib
+
+```bash
+curl -s localhost:8080/obfuscate -H 'Content-Type: application/json' -d '{
+  "lang": "rust",
+  "crate_type": "cdylib",
+  "source": "#[no_mangle]\npub extern \"C\" fn hideir_add(a: u64, b: u64) -> u64 { a.wrapping_mul(3).wrapping_add(b) }"
+}' | jq -r .binary_base64 | base64 -d > libhideir.so
+nm -D libhideir.so | grep hideir_add
+```
+
+### Error output
+
+Failed compile (HTTP 422):
 
 ```json
-{ "error": "human-readable reason", "log": "<optional compiler output>" }
+{
+  "error": "compilation failed: exit status 1",
+  "log": "input.c:1:10: fatal error: 'flag.h' file not found\n..."
+}
 ```
 
----
+Timeout (HTTP 422):
 
-## Examples
+```json
+{
+  "error": "compilation timed out after 2m0s",
+  "log": ""
+}
+```
 
-### Minimal — use server defaults
+The sandbox hides most of the host filesystem from the compiler. A request
+such as `#include "/etc/hostname"` fails with `file not found`. This is the
+intended behavior.
+
+## GET /binary/<cache_key>
+
+Fetch a previously obfuscated binary from the content-addressed cache.
+Implemented by `handleGetBinary` in `api/main.go`. The key is the
+`cache_key` field of a prior `/obfuscate` response. Cache entries expire
+through LRU eviction when the cache exceeds its size cap (512 MB default,
+`HIDEIR_CACHE_MAX_MB`).
 
 ```bash
-curl -s http://localhost:8080/obfuscate \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "source": "#include <stdio.h>\nint main(){printf(\"hello\\n\");return 0;}"
-  }' | jq -r .binary_base64 | base64 -d > hello && chmod +x hello && ./hello
+curl -s localhost:8080/binary/da75dee42b15... | jq -r .binary_base64 | base64 -d > app
 ```
 
-### Custom config — disable anti-tampering, lower flattening probability
+Unknown keys return 404:
 
-```bash
-curl -s http://localhost:8080/obfuscate \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "source": "...",
-    "lang": "c",
-    "config": {
-      "global": { "enabled": true, "strip_symbols": true },
-      "passes": {
-        "flattening":        { "enabled": true, "probability": 0.5 },
-        "string_encryption": { "enabled": true },
-        "opaque_predicate":  { "enabled": true, "probability": 0.6 },
-        "split_basic_block": { "enabled": true, "threshold": 4 },
-        "function_outlining":{ "enabled": true },
-        "anti_debugging":    { "enabled": true },
-        "api_hiding":        { "enabled": true },
-        "anti_tampering":    { "enabled": false }
-      }
-    }
-  }'
+```json
+{ "error": "binary not found in cache (keys expire via LRU)" }
 ```
-
-### Base64 source (for files with special characters)
-
-```bash
-SRC=$(base64 -w0 examples/main.c)
-curl -s http://localhost:8080/obfuscate \
-  -H 'Content-Type: application/json' \
-  -d "{\"source_base64\": \"$SRC\", \"lang\": \"c\"}" \
-  | jq -r .binary_base64 | base64 -d > secureapp && chmod +x secureapp
-```
-
-### Rust
-
-```bash
-curl -s http://localhost:8080/obfuscate \
-  -H 'Content-Type: application/json' \
-  -d '{"lang": "rust",
-       "source": "fn main(){ println!(\"hello from rust\"); }"}' \
-  | jq -r .binary_base64 | base64 -d > hello_rs && chmod +x hello_rs && ./hello_rs
-```
-
----
 
 ## Environment variables
 
-| Variable               | Default                                              | Description |
-|------------------------|------------------------------------------------------|-------------|
-| `PORT`                 | `8080`                                               | TCP port to listen on |
-| `HIDEIR_WRAPPER`       | `/hideir/hideir.sh`                                  | Path to the hideir shell wrapper |
-| `HIDEIR_DEFAULT_CONFIG`| `/hideir/orchestrator/config/default_config.yaml`    | Default YAML config used when no `config` is POSTed |
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` | TCP port. |
+| `HIDEIR_WRAPPER` | `/hideir/hideir.sh` | Path to the wrapper script. |
+| `HIDEIR_DEFAULT_CONFIG` | `orchestrator/config/default_config.yaml` | Default YAML config. |
+| `HIDEIR_API_TOKEN` | unset | Require bearer auth when set. |
+| `HIDEIR_MAX_BODY_MB` | `8` | Request body limit. |
+| `HIDEIR_COMPILE_TIMEOUT` | `120` | Wall-clock compile limit, seconds. |
+| `HIDEIR_CACHE_DIR` | unset | Enable the disk cache when set. |
+| `HIDEIR_CACHE_MAX_MB` | `512` | Cache size cap before LRU eviction. |
+| `HIDEIR_SANDBOX` | `1` | Set `0` to disable bubblewrap. |
+| `HIDEIR_RUST_PLUGIN_MODE` | unset | Set `plugins` for the in-process Rust path. |
 
----
+## Rust pipeline notes
 
-## Building without Docker
-
-```bash
-# 1. Build LLVM passes + Go orchestrator as usual
-./build.sh
-
-# 2. Build the API server
-cd api
-go mod tidy
-go build -o ../build/hideir-api .
-
-# 3. Run
-HIDEIR_WRAPPER=$(pwd)/../hideir.sh \
-HIDEIR_DEFAULT_CONFIG=$(pwd)/../orchestrator/config/default_config.yaml \
-../build/hideir-api
-```
+The default Rust path is a bitcode round-trip. The passes run inside the
+system `opt` tool, never inside rustc, because rustc links its own private
+LLVM copy and a plugin built against a different LLVM can corrupt the
+process. Set `HIDEIR_RUST_PLUGIN_MODE=plugins` to opt into the single-process
+`-Z llvm-plugins` path. Use it only when the plugin LLVM build matches the
+rustc LLVM build.

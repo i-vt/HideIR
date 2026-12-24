@@ -74,7 +74,7 @@ PreservedAnalyses APIHidingPass::run(Module &M, ModuleAnalysisManager &AM) {
             // dlsym(RTLD_DEFAULT, "funcName")
             // RTLD_DEFAULT is usually 0 on Linux/Solaris, and -2 on macOS
             intptr_t rtld_default_val = targetTriple.isMacOSX() ? -2 : 0;
-            // FIXED: Changed getIntToPtr to CreateIntToPtr
+            // Build the handle value with CreateIntToPtr.
             Value *handle = builder.CreateIntToPtr(builder.getInt64(rtld_default_val), builder.getPtrTy());
             resolvedPtr = builder.CreateCall(resolveFunc, {handle, funcNameStr});
         }

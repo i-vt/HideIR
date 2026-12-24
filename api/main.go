@@ -167,7 +167,7 @@ func loadDefaultConfig() (*PassConfig, error) {
 
 // minimalCompileEnv returns the environment for compiler subprocesses. It
 // deliberately excludes the service's own environment (no API tokens, no
-// unrelated secrets) — compilers read /proc/self/environ, and C source can
+// unrelated secrets). Compilers read /proc/self/environ, and C source can
 // #include arbitrary files, so the environment and filesystem visible to the
 // compiler must be minimal.
 func minimalCompileEnv(cfgPath, crateType string) []string {
@@ -605,8 +605,8 @@ func handleObfuscate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// methodRouter dispatches to the right handler based on HTTP method,
-// returning 405 JSON for wrong methods — compatible with Go 1.21 ServeMux.
+// methodRouter dispatches to the right handler based on HTTP method.
+// It returns 405 JSON for wrong methods, compatible with Go 1.21 ServeMux.
 // handleGetBinary returns a previously obfuscated binary from the cache.
 func handleGetBinary(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/binary/")

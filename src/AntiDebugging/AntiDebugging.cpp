@@ -46,8 +46,9 @@ PreservedAnalyses AntiDebuggingPass::run(Module &M, ModuleAnalysisManager &AM) {
     Triple targetTriple(M.getTargetTriple());
 
     // Extra checks (Linux x86 only): /proc TracerPid always; the CPUID
-    // hypervisor-bit trap only when HIDEIR_VM_DETECT=1 — most production and
-    // CI workloads run on VMs, so VM detection must be an explicit opt-in.
+    // The hypervisor-bit trap runs only when HIDEIR_VM_DETECT=1. Most
+    // production and CI systems run on VMs, so VM detection is an explicit
+    // opt-in.
     bool wantVmDetect = false;
     if (const char *env = std::getenv("HIDEIR_VM_DETECT"))
         wantVmDetect = std::string(env) == "1" || std::string(env) == "true";
@@ -124,7 +125,7 @@ PreservedAnalyses AntiDebuggingPass::run(Module &M, ModuleAnalysisManager &AM) {
         builder.CreateCondBr(found, parseBB, ptraceBB);
 
         builder.SetInsertPoint(parseBB);
-        // pid = atoi(hit + strlen("TracerPid:")) — atoi skips the tab/spaces.
+        // atoi parses the digits after "TracerPid:". It skips the tab and spaces.
         Value *pidPtr = builder.CreateInBoundsGEP(builder.getInt8Ty(), hit,
                                                   builder.getInt64(10));
         FunctionType *atoiTy = FunctionType::get(builder.getInt32Ty(),
@@ -139,8 +140,8 @@ PreservedAnalyses AntiDebuggingPass::run(Module &M, ModuleAnalysisManager &AM) {
         builder.CreateCondBr(traced, trapBlock, ptraceBB);
     }
 
-    // ── Check 2: ptrace(TRACEME) — claims the tracing slot so a debugger
-    //    cannot attach afterwards; fails if we are already traced. ─────────
+    // Check 2: ptrace(TRACEME). This claims the tracing slot so a debugger
+    // cannot attach later. The call fails if the process is already traced.
     if (ptraceBB) {
         builder.SetInsertPoint(ptraceBB);
         // On macOS, PT_DENY_ATTACH is 31. On Linux/Solaris, PTRACE_TRACEME is 0.
